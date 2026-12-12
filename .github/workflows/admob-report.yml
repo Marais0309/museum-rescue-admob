@@ -1,0 +1,37 @@
+name: AdMob daily report
+
+on:
+  schedule:
+    - cron: "30 23 * * *"   # 매일 08:30 KST
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: admob-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch yesterday's AdMob earnings
+        env:
+          ADMOB_CLIENT_ID: ${{ secrets.ADMOB_CLIENT_ID }}
+          ADMOB_CLIENT_SECRET: ${{ secrets.ADMOB_CLIENT_SECRET }}
+          ADMOB_REFRESH_TOKEN: ${{ secrets.ADMOB_REFRESH_TOKEN }}
+          ADMOB_APP_FILTER: ${{ vars.ADMOB_APP_FILTER }}
+        run: python3 admob/admob_report.py --out admob/reports
+      - name: Commit report
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add admob/reports
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git commit -m "admob report $(TZ=Asia/Seoul date +%F)"
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
