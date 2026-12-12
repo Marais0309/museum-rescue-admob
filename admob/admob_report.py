@@ -183,6 +183,10 @@ def main():
     currency = currency or account.get("currencyCode") or ""
     text = build_report(data, currency, day, prev, tz, os.environ.get("ADMOB_APP_FILTER", "").strip())
     print(text)
+    gh_out = os.environ.get("GITHUB_OUTPUT")
+    if gh_out:
+        with open(gh_out, "a", encoding="utf-8") as f:
+            f.write(f"report_date={day.isoformat()}\n")
     if args.out:
         os.makedirs(args.out, exist_ok=True)
         for name in (f"{day.isoformat()}.md", "latest.md"):
