@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      MENTION: "@${{ github.repository_owner }}"
+      MENTION: "@${{ github.repository_owner }} @sy0309m"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
