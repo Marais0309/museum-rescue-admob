@@ -2,7 +2,11 @@ name: AdMob daily report
 
 on:
   schedule:
-    - cron: "30 23 * * *"   # 매일 08:30 KST
+    # 깃허브 예약 실행은 늦거나 빠질 때가 있어서 여러 번 돌림 (바뀐 게 있을 때만 커밋)
+    - cron: "17 19 * * *"   # 04:17 KST
+    - cron: "7 21 * * *"    # 06:07 KST
+    - cron: "41 22 * * *"   # 07:41 KST
+    - cron: "19 23 * * *"   # 08:19 KST
   workflow_dispatch: {}
 
 permissions:
