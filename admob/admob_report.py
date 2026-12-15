@@ -16,7 +16,7 @@ those days and DIR/latest.md (yesterday). A file is rewritten only when its cont
 
 Each report starts with a status line the morning briefing can read:
   상태: 정상            numbers are there
-  상태: 수익 없음       AdMob has no requests/impressions for that day (real zero)
+  상태: 수익 없음       a real zero: no ad requests that day, or requests but no ad shown
   상태: 집계 전         no data yet and it is still early; a later run fills it in
   상태: 가져오기 실패   the fetch failed; the reason follows, then the last good report
 On failure the script exits 1 after writing latest.md, so the Actions run is marked failed.
@@ -111,7 +111,7 @@ def network_report(token, account, start, end):
         "reportSpec": {
             "dateRange": {"startDate": ymd(start), "endDate": ymd(end)},
             "dimensions": ["DATE", "APP"],
-            "metrics": ["ESTIMATED_EARNINGS", "IMPRESSIONS", "CLICKS", "AD_REQUESTS"],
+            "metrics": ["ESTIMATED_EARNINGS", "IMPRESSIONS", "CLICKS", "AD_REQUESTS", "MATCHED_REQUESTS"],
         }
     }
     return http("POST", f"{API}/{account['name']}/networkReport:generate", token, body=spec)
@@ -132,11 +132,12 @@ def parse_rows(messages):
         date = dims.get("DATE", {}).get("value", "")  # YYYYMMDD
         app = dims.get("APP", {})
         label = app.get("displayLabel") or app.get("value") or "(앱 이름 없음)"
-        rec = out.setdefault(date, {}).setdefault(label, {"earnings": 0.0, "impressions": 0, "clicks": 0, "requests": 0})
+        rec = out.setdefault(date, {}).setdefault(label, {"earnings": 0.0, "impressions": 0, "clicks": 0, "requests": 0, "matched": 0})
         rec["earnings"] += int(mets.get("ESTIMATED_EARNINGS", {}).get("microsValue", 0)) / 1_000_000
         rec["impressions"] += int(mets.get("IMPRESSIONS", {}).get("integerValue", 0))
         rec["clicks"] += int(mets.get("CLICKS", {}).get("integerValue", 0))
         rec["requests"] += int(mets.get("AD_REQUESTS", {}).get("integerValue", 0))
+        rec["matched"] += int(mets.get("MATCHED_REQUESTS", {}).get("integerValue", 0))
     return out, currency
 
 
@@ -154,7 +155,8 @@ def totals(apps):
     return (sum(a["earnings"] for a in apps.values()),
             sum(a["impressions"] for a in apps.values()),
             sum(a["clicks"] for a in apps.values()),
-            sum(a["requests"] for a in apps.values()))
+            sum(a["requests"] for a in apps.values()),
+            sum(a["matched"] for a in apps.values()))
 
 
 def filtered(data, key, app_filter):
@@ -184,9 +186,11 @@ def build_report(data, currency, day, now, tz, app_filter):
     status = day_status(data, day, now, app_filter)
     prev = day - dt.timedelta(days=1)
     apps = filtered(data, day.strftime("%Y%m%d"), app_filter)
-    e, i, c, r = totals(apps)
-    pe, pi, _, _ = totals(filtered(data, prev.strftime("%Y%m%d"), app_filter))
-    head = {"data": "정상", "zero": "수익 없음", "pending": "집계 전"}[status]
+    e, i, c, r, mr = totals(apps)
+    pe, pi, _, _, _ = totals(filtered(data, prev.strftime("%Y%m%d"), app_filter))
+    if status == "data" and not e and not i:
+        status = "no_fill"  # the app asked for ads but none were shown
+    head = {"data": "정상", "no_fill": "수익 없음", "zero": "수익 없음", "pending": "집계 전"}[status]
     lines = [f"# 애드몹 수익 {day.isoformat()} ({tz} 기준)", "", f"상태: {head}", stamp(now), ""]
     if status == "pending":
         lines.append("애드몹에 이날 데이터가 아직 없어요. 집계가 늦는 중일 수 있고, 다음 실행에서 다시 확인해 채워요.")
@@ -194,6 +198,11 @@ def build_report(data, currency, day, now, tz, app_filter):
         lines.append(f"- 수익: {money(0, currency)} (이날 광고 요청·노출 기록이 없어요)")
         if pe:
             lines.append(f"- 전날: {money(pe, currency)}, 노출 {pi:,}회")
+    elif status == "no_fill":
+        lines.append(f"- 수익: {money(0, currency)} (광고 요청 {r:,}회, 채워진 요청 {mr:,}회, 노출 0회)")
+        if pe:
+            lines.append(f"- 전날: {money(pe, currency)}, 노출 {pi:,}회")
+        lines.append("- 앱은 광고를 요청했지만 보여 준 광고가 없어요(광고 미게재).")
     else:
         diff = ""
         if pe:
@@ -205,7 +214,7 @@ def build_report(data, currency, day, now, tz, app_filter):
             f"- 노출: {i:,}회" + (f" (전날 {pi:,}회)" if pi else ""),
             f"- eCPM: {money(ecpm(e, i), currency)}",
             f"- 클릭: {c:,}회",
-            f"- 광고 요청: {r:,}회",
+            f"- 광고 요청: {r:,}회 (채워진 요청 {mr:,}회)",
         ]
         if len(apps) > 1:
             lines += ["", "앱별:"]
